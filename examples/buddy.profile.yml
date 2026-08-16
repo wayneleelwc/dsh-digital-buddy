@@ -1,0 +1,57 @@
+# Example profile patch — enable and configure dsh-digital-buddy.
+#
+# Put this in your profile's own cordis.patch.yml (or pass it via `--patch`),
+# e.g. `$DSH_HOME/profiles/buddy/cordis.patch.yml`. The row id matches the
+# package name and the bundle patch inserts it disabled by default, so this
+# overlay is what turns it on and supplies credentials.
+#
+#   dsh plugin --profile buddy add dsh-digital-buddy
+#   dsh --profile buddy
+
+- id: dsh-digital-buddy
+  disabled: false
+  config:
+    enabled: true
+
+    # ---- gate layer: message adapters -------------------------------------
+    adapters:
+      # Local test adapter (stdin + HTTP). No platform credentials.
+      mock:
+        enabled: true
+        port: 9099
+
+      # QQ via OneBot v11 reverse WebSocket (NapCat / Lagrange).
+      onebot:
+        enabled: true
+        host: 0.0.0.0
+        port: 6700
+        # Optional shared secret; set the same value in the OneBot client.
+        accessToken: ''
+        # QQ ids allowed to talk; empty = everyone (set this in production).
+        allowedUserIds: [10001, 10002]
+
+    # ---- shared agent defaults (per-profile values win) -------------------
+    agent:
+      cwd: ''
+      maxMessageLength: 4000
+      idleTimeoutMs: 1800000
+
+    # ---- agent layer: one "shape" of companion per profile ----------------
+    profiles:
+      default:
+        persona: '你是"小buddy",一个友善、贴心、可靠的数字伙伴。用自然、轻松的语气交流,记住对话上下文。'
+      work:
+        persona: '你是严谨高效的工作助手。回答简洁、结构化,优先给结论再给依据。'
+        # Optionally mount an existing dsh agent preset for this channel.
+        # preset: my-work-preset
+        # Optionally mask tools for this channel.
+        # tools:
+        #   deny: [web_search]
+
+    # ---- channel -> profile routing (exact chat beats platform) -----------
+    routing:
+      default: default
+      channels:
+        onebot: default
+        # A specific QQ group gets the "work" companion:
+        # 'onebot:10001': work

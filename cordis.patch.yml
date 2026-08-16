@@ -1,0 +1,23 @@
+# dsh-digital-buddy bundle patch: insert the digital-companion plugin row.
+#
+# The row is disabled by default. Enable it from the profile's own
+# cordis.patch.yml (or a --patch overlay) with your adapter credentials and
+# agent profiles, e.g.:
+#
+#   - id: dsh-digital-buddy
+#     disabled: false
+#     config:
+#       adapters:
+#         mock:
+#           enabled: true
+#       profiles:
+#         default:
+#           persona: 'You are a friendly digital companion.'
+#
+# See README.md / README.zh.md for the full configuration reference.
+
+- insert:
+    - id: dsh-digital-buddy
+      name: 'dsh-digital-buddy'
+      disabled: true
+      config: {}
