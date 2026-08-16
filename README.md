@@ -11,6 +11,7 @@
     <a href="https://www.npmjs.com/package/dsh-digital-buddy"><img alt="npm" src="https://img.shields.io/npm/v/dsh-digital-buddy"></a>
     <a href="https://github.com/wayneleelwc/dsh-digital-buddy"><img alt="GitHub stars" src="https://img.shields.io/github/stars/wayneleelwc/dsh-digital-buddy"></a>
     <a href="https://nodejs.org"><img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22-339933"></a>
+    <a href="https://github.com/wayneleelwc/dsh-digital-buddy/actions"><img alt="CI" src="https://github.com/wayneleelwc/dsh-digital-buddy/actions/workflows/ci.yml/badge.svg"></a>
     <a href="https://github.com/wayneleelwc/dsh-digital-buddy/blob/main/README.zh.md"><img alt="简体中文" src="https://img.shields.io/badge/中文-README-blue"></a>
   </p>
 </div>
