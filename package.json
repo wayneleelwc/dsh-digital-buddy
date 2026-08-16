@@ -22,6 +22,11 @@
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
+  "scripts": {
+    "test": "node --test",
+    "check": "node scripts/check-syntax.js"
+  },
+  "sideEffects": false,
   "files": [
     "lib",
     "cordis.patch.yml",
