@@ -1,102 +1,174 @@
-# dsh-digital-buddy
+<div align="center">
+  <h1>dsh-digital-buddy</h1>
+  <p align="center">
+    A <b>gate + agent</b> digital companion framework for <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> (dsh).
+  </p>
+  <p align="center">
+    Connect messaging apps (QQ via OneBot, local mock) to dsh, and shape a <b>different agent per channel</b> — persona, preset, model, and tool set.
+  </p>
+  <p align="center">
+    <a href="https://github.com/wayneleelwc/dsh-digital-buddy/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/wayneleelwc/dsh-digital-buddy"></a>
+    <a href="https://www.npmjs.com/package/dsh-digital-buddy"><img alt="npm" src="https://img.shields.io/npm/v/dsh-digital-buddy"></a>
+    <a href="https://github.com/wayneleelwc/dsh-digital-buddy"><img alt="GitHub stars" src="https://img.shields.io/github/stars/wayneleelwc/dsh-digital-buddy"></a>
+    <a href="https://nodejs.org"><img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22-339933"></a>
+    <a href="https://github.com/wayneleelwc/dsh-digital-buddy/blob/main/README.zh.md"><img alt="简体中文" src="https://img.shields.io/badge/中文-README-blue"></a>
+  </p>
+</div>
 
-A **digital companion / chatbot** framework for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh), built as a **two-layer gate + agent architecture**:
+> **For users who want a chatbot or digital companion on QQ / messaging apps**: dsh-digital-buddy turns a DeepSeek Harness agent into a multi-channel companion, and — unlike a single bot — **composes a different agent shape for each channel or chat** through a declarative profile.
 
-- **Gate layer** connects messaging apps (QQ via OneBot, plus a local mock) to dsh — protocol translation, auth, and allow-lists.
-- **Agent layer** is not a single agent but an **orchestrator**: it shapes a *different* agent (persona, preset, model, tool mask) per **channel / source / chat**.
+## Contents
 
-## Why two layers
+- [Why](#why)
+- [Quickstart](#quickstart)
+- [Features](#features)
+- [Architecture](#architecture)
+- [Configuration](#configuration)
+- [Agent orchestration (profiles)](#agent-orchestration-profiles)
+- [OneBot / QQ setup](#onebot--qq-setup)
+- [Commands](#commands)
+- [Requirements](#requirements)
+- [Development](#development)
+- [Roadmap](#roadmap)
+- [Security](#security)
+- [Contributing](#contributing)
+- [License](#license)
+- [Acknowledgements](#acknowledgements)
 
-| Layer | Responsibility | Implemented as |
+## Why
+
+Most IM-bot bridges map every chat to **one** fixed agent. That falls apart the moment a work group needs shell access while a public group must be read-only.
+
+dsh-digital-buddy splits the problem into two layers:
+
+| Layer | Responsibility | Built with |
 |---|---|---|
-| gate | message ingress, protocol translation, permission | `lib/adapters/*` (OneBot WebSocket server, mock HTTP/stdin) |
-| agent | per-channel agent shaping | `lib/profiles.js` + `lib/bridge.js` (`ctx.agents.create` + `setup` composition) |
+| **gate** | message ingress, protocol translation, auth, allow-lists | `lib/adapters/*` (OneBot WebSocket server, mock HTTP/stdin) |
+| **agent** | per-channel agent shaping (an *orchestrator*, not one agent) | `lib/profiles.js` + `lib/bridge.js` |
 
-dsh's "everything is a plugin" design makes it a natural fit for the agent layer: a channel's difference is not a hardcoded branch, but **a profile bound to that channel** and composed at agent-creation time. That is the core value here.
+Because dsh is "everything is a plugin", a channel's difference is **not** a hardcoded `if/else` — it is a **profile** (persona + preset + model + tool mask) bound to that channel and composed at agent-creation time.
 
-## Features
-
-- **OneBot v11 / QQ**: reverse WebSocket, pairing with [NapCat](https://github.com/NapNeko/NapCatQQ) / [Lagrange](https://github.com/LagrangeDev/Lagrange.Core). Group messages answer only when the bot is mentioned (or `@all`, or not mentioned at all).
-- **Mock adapter**: local stdin + HTTP for end-to-end testing without platform credentials.
-- **One agent per chat**: `platform:chatId` → one independent session with multi-turn context; turns per chat are serialized.
-- **Per-channel agent shaping** (the orchestrator):
-  - `persona`: injects a system persona (shadowing the deployment persona)
-  - `preset`: mounts a dsh agent preset
-  - `model` / `provider`: per-channel model override
-  - `tools.allow` / `tools.deny`: per-channel tool mask
-- **Allow-list + idle reaping**: `allowedUserIds` gates who can drive the agent; `idleTimeoutMs` disposes idle chats.
-- **Slack-style commands**: `/help` `/reset` `/status` `/model`.
-
-## Install
+## Quickstart
 
 ```bash
-# From npm (recommended)
+# 1. Create a profile and install the plugin
 dsh plugin --profile buddy add dsh-digital-buddy
 
-# From a Git repo or local checkout (development)
-dsh plugin --profile buddy add link:/path/to/dsh-digital-buddy
-```
+# 2. Enable the mock adapter (see examples/buddy.profile.yml)
+#    in $DSH_HOME/profiles/buddy/cordis.patch.yml
 
-This creates a headless profile `buddy` whose bundles are `@deepseek-ai/dsh-base` + `dsh-digital-buddy`. Boot it:
-
-```bash
+# 3. Boot
 dsh --profile buddy
 ```
 
-Enable and configure it first in your profile's `cordis.patch.yml` (see below), or copy [`examples/buddy.profile.yml`](examples/buddy.profile.yml).
+Send a message to the mock endpoint:
 
-## Configure
+```bash
+curl -X POST http://127.0.0.1:9099/mock \
+  -H 'content-type: application/json' \
+  -d '{"text":"hello","chatId":"test-1"}'
+```
 
-The plugin row is inserted `disabled: true` by the bundle patch. Enable it in `$DSH_HOME/profiles/buddy/cordis.patch.yml`:
+Expected reply (printed to the process stdout):
+
+```
+[mock reply -> test-1] 你好呀！我是小buddy，你的数字伙伴 👋
+```
+
+For a real platform, jump to [OneBot / QQ setup](#onebot--qq-setup).
+
+## Features
+
+**Channels**
+
+- **OneBot v11 / QQ** — reverse WebSocket, pairing with [NapCat](https://github.com/NapNeko/NapCatQQ) or [Lagrange](https://github.com/LagrangeDev/Lagrange.Core); group messages answer only when the bot is mentioned.
+- **Mock** — stdin + local HTTP for end-to-end testing with no platform credentials.
+
+**Agent layer (the orchestrator)**
+
+- **Per-channel agent shapes** — `persona`, `preset`, `provider`/`model`, and `tools.allow`/`tools.deny` resolved per `platform:chatId`.
+- **One agent per chat** — `platform:chatId` maps to an independent dsh session; multi-turn context is retained and turns per chat are serialized.
+- **Allow-list + idle reaping** — `allowedUserIds` gates who can drive the agent; `idleTimeoutMs` disposes idle chats.
+- **Slack-style commands** — `/help`, `/reset`, `/status`, `/model`.
+
+## Architecture
+
+```
+messaging app ── adapter ──► Bridge ──► ctx.agents.create({ meta, setup })
+   ▲                          │                    │
+   └──── reply text ◄─────────┴── session/event ◄───┴── per-chat dsh agent
+                                   (assistant/message)    (persona + preset + tool mask)
+```
+
+- Each `platform:chatId` resolves to a **profile** via the routing table.
+- The Bridge creates the agent with `meta.agentPreset` and composes the profile inside `setup(agentCtx)`:
+  - `systemPrompt.section({ name: 'deployment:persona', ... })` — injects the channel's persona, shadowing the deployment persona;
+  - `tools.restrict({ allow, deny })` — applies the channel's tool mask;
+  - `installModelSelection(...)` — applies the channel's model override.
+- Inbound messages enter the session as plugin-originated user messages; outbound text is read back from `session/event` (`assistant/message`), aggregated per turn, then chunked to `agent.maxMessageLength`.
+
+## Configuration
+
+The plugin row is inserted `disabled: true` by the bundle patch. Enable and configure it in your profile's `cordis.patch.yml`.
 
 ```yaml
 - id: dsh-digital-buddy
   disabled: false
   config:
     adapters:
-      mock:
+      mock: { enabled: true }
+      onebot:
         enabled: true
+        host: 0.0.0.0
+        port: 6700
+        accessToken: ''
+        allowedUserIds: [10001]
+    agent:
+      maxMessageLength: 4000
+      idleTimeoutMs: 1800000
     profiles:
       default:
         persona: 'You are a friendly digital companion.'
+    routing:
+      default: default
 ```
-
-### Reference
 
 | Key | Default | Description |
 |---|---|---|
-| `enabled` | `true` | Master switch. |
+| `enabled` | `true` | Master switch for the whole companion. |
 | `adapters.mock.enabled` | `false` | Local test adapter (stdin + HTTP). |
 | `adapters.mock.port` | `0` | Mock HTTP port (`0` = ephemeral). |
 | `adapters.onebot.enabled` | `false` | Enable the OneBot/QQ adapter. |
-| `adapters.onebot.host` | `0.0.0.0` | Reverse-WS server bind host. |
-| `adapters.onebot.port` | `6700` | Reverse-WS server port. |
+| `adapters.onebot.host` | `0.0.0.0` | Reverse-WebSocket server bind host. |
+| `adapters.onebot.port` | `6700` | Reverse-WebSocket server port. |
 | `adapters.onebot.accessToken` | `''` | Optional shared secret (`Authorization: Bearer <token>`). |
 | `adapters.onebot.allowedUserIds` | `[]` | Allowed QQ ids; empty = everyone. |
 | `agent.cwd` | `''` | Agent session cwd; empty = dsh process cwd. |
 | `agent.provider` / `agent.model` | `''` | Fallback model override; empty = deployment default. |
-| `agent.preset` | `''` | Fallback preset; empty = none. |
+| `agent.preset` | `''` | Fallback agent preset id; empty = none. |
 | `agent.maxMessageLength` | `4000` | Max chars per outbound message; longer replies split. |
 | `agent.idleTimeoutMs` | `1800000` | Idle ms before a chat's agent is disposed (`0` = never). |
-| `agent.instructionPrefix` | `''` | Fallback message prefix. |
-| `profiles` | `{}` | Named agent shapes (below). |
-| `routing.default` | `default` | Profile name when no rule matches. |
+| `agent.instructionPrefix` | `''` | Fallback prefix prepended to every user message. |
+| `profiles` | `{}` | Named agent shapes (see below). |
+| `routing.default` | `default` | Profile name when no channel rule matches. |
 | `routing.channels` | `{}` | `platform` or `platform:chatId` → profile name. |
 
-### Agent layer: profile orchestration
+A complete annotated example lives in [`examples/buddy.profile.yml`](examples/buddy.profile.yml).
+
+## Agent orchestration (profiles)
 
 Each key in `profiles` is one agent shape:
 
 | Profile field | Description |
 |---|---|
-| `persona` | System persona injected as that session's persona section. |
+| `persona` | System persona injected as that session's `deployment:persona` section. |
 | `preset` | Optional dsh agent preset id (wins over `agent.preset`). |
 | `provider` / `model` | Optional model override (wins over `agent.*`). |
 | `instructionPrefix` | Optional prefix per user message. |
-| `tools.allow` | Tool allow-list (keep only). Empty = no restriction. |
-| `tools.deny` | Tool deny-list (remove). Empty = no restriction. |
+| `tools.allow` | Tool allow-list (keep only these). Empty = no restriction. |
+| `tools.deny` | Tool deny-list (remove these). Empty = no restriction. |
 
-Routing priority: **`platform:chatId` → `platform` → `routing.default` → `default`**.
+Routing priority: **`platform:chatId` (exact chat) → `platform` (whole platform) → `routing.default` → `default`**.
 
 ```yaml
 profiles:
@@ -109,43 +181,43 @@ profiles:
 routing:
   default: default
   channels:
-    onebot: default
-    'onebot:10001': work   # a specific QQ group gets the "work" companion
+    onebot: default            # every QQ chat
+    'onebot:10001': work       # one specific QQ group gets the "work" shape
 ```
 
-## OneBot / QQ
+## OneBot / QQ setup
 
-1. Run [NapCat](https://github.com/NapNeko/NapCatQQ) or [Lagrange](https://github.com/LagrangeDev/Lagrange.Core) (OneBot v11).
-2. Point its **reverse WebSocket** at `ws://<host>:<port>`.
-3. If you set `accessToken`, configure the same token in the client.
-4. Group messages only trigger on mention (or no mention); private messages always trigger.
+1. Run [NapCat](https://github.com/NapNeko/NapCatQQ) or [Lagrange](https://github.com/LagrangeDev/Lagrange.Core) (an OneBot v11 implementation).
+2. Configure its **reverse WebSocket** endpoint to `ws://<host>:<port>`.
+3. If `accessToken` is set, configure the same token in the client.
+4. Group messages trigger only on mention (or no mention); private messages always trigger.
 
 ## Commands
 
 | Command | Effect |
 |---|---|
 | `/help` | Show help. |
-| `/reset` | Clear this chat's context. |
+| `/reset` | Clear this chat's context (fresh agent). |
 | `/status` | Show active chats / agents / adapters. |
 | `/model` | Show the current model. |
 
-## Security
+## Requirements
 
-- **Force an allow-list.** An empty `allowedUserIds` lets anyone drive the agent, which can execute host tools.
-- IM messages enter sessions as plugin-originated user messages; they do **not** bypass the deployment's approval/guardrail policy.
-- Keep secrets (`accessToken`) in the profile `cordis.patch.yml`; never commit them.
+- **Node.js** ≥ 22 (`engines.node`), matching dsh `@deepseek-ai/dsh` `0.1.0-rc.6`.
+- A running dsh deployment with `@deepseek-ai/dsh-base` and a configured model.
+
+> **Status: experimental / developer preview.** dsh itself is in developer preview and iterating rapidly; expect compatibility-breaking changes across `rc` releases. Pin the `@deepseek-ai/dsh-*` peer versions.
 
 ## Development
 
 ```bash
 npm install
-node --test test/          # pure-function unit tests (profile routing + OneBot message parsing)
+node --test               # pure-function unit tests (profile routing + OneBot parsing)
 
-# End-to-end smoke test (local mock, no platform credentials):
+# End-to-end smoke test with the mock adapter:
 dsh plugin --profile buddy add link:.
+# enable the mock adapter, then:
 dsh --profile buddy --patch examples/buddy.profile.yml
-# then:  curl -X POST http://127.0.0.1:9099/mock \
-#         -H 'content-type: application/json' -d '{"text":"hi","chatId":"test"}'
 ```
 
 ## Roadmap
@@ -155,10 +227,22 @@ dsh --profile buddy --patch examples/buddy.profile.yml
 - [ ] Rich media (image/voice) and segment passthrough
 - [ ] Finer group-mention control (`respondAll`)
 
-## Acknowledgments
+## Security
 
-The bridge driving pattern follows `dsh-headless`; the gate-layer design is informed by [dsh-im-hub](https://github.com/ThreeBody6666/dsh-im-hub) (MIT). The agent-orchestration layer (profiles) is implemented independently.
+- **Force an allow-list.** An empty `allowedUserIds` lets anyone drive the agent, which can execute host tools.
+- IM messages enter sessions as plugin-originated user messages; they do **not** bypass the deployment's approval/guardrail policy.
+- Keep secrets (`accessToken`) in the profile `cordis.patch.yml`; never commit them.
+
+Report vulnerabilities via a private GitHub advisory (Security tab), not a public issue.
+
+## Contributing
+
+Contributions are welcome — especially new gate adapters and richer profile capabilities. Open an issue to discuss a change before submitting a large PR. Please keep the pure routing/parsing logic unit-tested (`node --test`).
 
 ## License
 
-MIT
+[MIT](LICENSE)
+
+## Acknowledgements
+
+The bridge driving pattern follows [`@deepseek-ai/dsh-headless`](https://github.com/deepseek-ai/deepseek-harness); the gate-layer adapter design is informed by [dsh-im-hub](https://github.com/ThreeBody6666/dsh-im-hub) (MIT). The agent-orchestration layer (profiles) is implemented independently.
